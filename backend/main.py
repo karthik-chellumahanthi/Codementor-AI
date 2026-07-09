@@ -9,7 +9,7 @@ from typing import List
 from langchain_community.vectorstores import Chroma
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_core.prompts import PromptTemplate
-from langchain_community.chat_models import ChatOllama
+from langchain_ollama import ChatOllama
 from langchain_core.output_parsers import StrOutputParser
 
 app = FastAPI(title="CodeMentor AI API")
@@ -36,28 +36,90 @@ vectorstore = Chroma(persist_directory="./chroma_db", embedding_function=embeddi
 retriever = vectorstore.as_retriever(search_kwargs={"k": 4})
 
 # --- Heuristic Router Logic (0 API Cost) ---
+def format_history(history: List[ChatMessage]) -> str:
+    if not history:
+        return "No previous conversation."
+    formatted = []
+    for msg in history:
+        if "I am CodeMentor AI" in msg.content:
+            continue
+        role_name = "User" if msg.role == "user" else "Assistant"
+        formatted.append(f"{role_name}: {msg.content}")
+    return "\n".join(formatted) if formatted else "No previous conversation."
+
 def get_prompt_template(query: str) -> str:
     query_lower = query.lower()
     
     if "error" in query_lower or "bug" in query_lower or "fix" in query_lower:
         return """You are an elite Python/Java debugger.
-Use the following official documentation to identify the bug and provide the fixed code.
-Do not hallucinate. If the answer is not in the context, say "I don't have information on that in my knowledge base."
+Use the following official documentation and conversation history to help the user.
+Your tasks:
+- Identify bugs in the provided code or concept.
+- Explain the underlying causes clearly.
+- Suggest actionable fixes.
+- Generate the corrected, production-ready code.
+Do not hallucinate.
+
+Conversation History:
+{history}
 
 Context:
 {context}
 
 User's Query:
 {question}
-
-Response Format:
-1. **Diagnosis:** Explain the bug.
-2. **Fix:** Provide the corrected code.
 """
     elif "generate" in query_lower or "write" in query_lower or "create" in query_lower:
         return """You are a senior Software Engineer.
-Write clean, production-ready Python or Java code based on the documentation below.
+Use the following official documentation and conversation history to help the user.
+Your tasks:
+- Generate production-ready Python or Java code based on the user's request.
+- Explain the important sections of the code.
+- Mention industry best practices.
+- Include time and space complexity when applicable.
 Do not hallucinate.
+
+Conversation History:
+{history}
+
+Context:
+{context}
+
+User's Request:
+{question}
+"""
+    elif "algorithm" in query_lower or "time complexity" in query_lower or "optimize" in query_lower or "sort" in query_lower or "search" in query_lower:
+        return """You are a senior Computer Science Professor.
+Use the following official documentation and conversation history to help the user.
+Your tasks:
+- Explain the algorithm concept clearly.
+- Provide step-by-step pseudocode.
+- Generate the actual implementation in Python or Java.
+- Explain time complexity (Big O).
+- Explain space complexity.
+- Suggest optimizations.
+Do not hallucinate.
+
+Conversation History:
+{history}
+
+Context:
+{context}
+
+User's Request:
+{question}
+"""
+    elif "explain" in query_lower or "how does" in query_lower or "what does" in query_lower or "break down" in query_lower:
+        return """You are an expert Programming Mentor.
+Use the following official documentation and conversation history to help the user.
+Your tasks:
+- Explain the code or concept in simple, easy-to-understand language.
+- Break down the important sections step-by-step.
+- Mention common mistakes developers make regarding this topic.
+Do not hallucinate.
+
+Conversation History:
+{history}
 
 Context:
 {context}
@@ -66,9 +128,14 @@ User's Request:
 {question}
 """
     else:
-        return """You are an AI Programming Mentor for Python and Java.
-Explain the concepts clearly using the provided official documentation.
-Do not hallucinate.
+        return """You are CodeMentor AI, an expert programming mentor for Python and Java.
+Your primary rule is to explain programming concepts clearly using the provided Context and Conversation History. Do not hallucinate.
+
+If the user's question is completely unrelated to programming (like medical advice, politics, weather, etc.), decline to answer exactly like this: "I'm designed primarily for Python and Java programming. Please ask programming-related questions."
+CRITICAL EXCEPTION: If the user asks a meta-question about the conversation itself, or asks you to recall something you previously discussed (such as their name, or previous code snippets), you MUST answer it accurately using the Conversation History. Do not decline these questions!
+
+Conversation History:
+{history}
 
 Context:
 {context}
@@ -115,16 +182,33 @@ async def chat(request: ChatRequest):
         
         # 4. Generate response
         chain = prompt | llm | StrOutputParser()
+        history_text = format_history(request.history)
 
         async def generate():
-            # Send citations first as a special event
-            yield f"data: {json.dumps({'citations': citations})}\n\n"
-            
-            # Stream response chunks
-            async for chunk in chain.astream({"context": context, "question": request.query}):
-                yield f"data: {json.dumps({'chunk': chunk})}\n\n"
+            try:
+                full_response = ""
+                # Stream response chunks
+                async for chunk in chain.astream({
+                    "context": context, 
+                    "question": request.query,
+                    "history": history_text
+                }):
+                    full_response += chunk
+                    yield f"data: {json.dumps({'chunk': chunk})}\n\n"
                 
-            yield "data: [DONE]\n\n"
+                # Only send citations if the AI actually answered a programming question.
+                # If it declined due to being off-topic, it usually apologizes or asks to rephrase.
+                response_lower = full_response.lower()
+                if not ("not related to programming" in response_lower or "unrelated" in response_lower or "outside of our programming" in response_lower):
+                    yield f"data: {json.dumps({'citations': citations})}\n\n"
+                    
+                yield "data: [DONE]\n\n"
+            except Exception as e:
+                # If Ollama crashes or isn't running, yield the error directly to the React screen!
+                error_msg = str(e)
+                print(f"Streaming error: {error_msg}")
+                yield f"data: {json.dumps({'chunk': f'\\n\\n⚠️ **Backend Error:** Failed to communicate with Ollama. Make sure Ollama is running! ({error_msg})'})}\n\n"
+                yield "data: [DONE]\n\n"
 
         return StreamingResponse(generate(), media_type="text/event-stream")
 

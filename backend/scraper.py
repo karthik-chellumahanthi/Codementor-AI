@@ -18,12 +18,15 @@ def bs4_extractor(html: str) -> str:
     return soup.get_text(separator=" ", strip=True)
 
 def scrape_and_store():
-    # Targeted Python Docs
     python_urls = [
         "https://docs.python.org/3/library/collections.html",
         "https://docs.python.org/3/library/itertools.html",
         "https://docs.python.org/3/library/functools.html",
-        "https://docs.python.org/3/library/stdtypes.html"
+        "https://docs.python.org/3/library/stdtypes.html",
+        "https://docs.python.org/3/library/functions.html",
+        "https://docs.python.org/3/library/json.html",
+        "https://docs.python.org/3/library/typing.html",
+        "https://peps.python.org/pep-0008/"
     ]
     
     print("Scraping Python Docs...")
@@ -33,13 +36,19 @@ def scrape_and_store():
         loader = WebBaseLoader(url)
         python_docs.extend(loader.load())
         
-    print("Scraping Java Docs (java.util package)...")
-    java_loader = RecursiveUrlLoader(
-        url="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/package-summary.html",
-        max_depth=1,
-        extractor=bs4_extractor
-    )
-    java_docs = java_loader.load()
+    java_urls = [
+        "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/package-summary.html",
+        "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/package-summary.html",
+        "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Collections.html",
+        "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Exception.html"
+    ]
+    
+    print("Scraping Java Docs...")
+    java_docs = []
+    for url in java_urls:
+        print(f"Loading {url}...")
+        loader = WebBaseLoader(url)
+        java_docs.extend(loader.load())
     
     all_docs = python_docs + java_docs
     

@@ -1,0 +1,13 @@
+node_modules/
+.DS_Store
+dist/
+build/
+.env
+.env.local
+
+# Python/Backend
+venv/
+__pycache__/
+*.pyc
+chroma_db/
+.pytest_cache/
