@@ -6,8 +6,8 @@ import { vscDarkPlus, vs } from 'react-syntax-highlighter/dist/esm/styles/prism'
 const SUGGESTED_PROMPTS = [
   { title: "Explain Python Generators", subtitle: "Understand yield and memory efficiency" },
   { title: "Java Streams API", subtitle: "How to filter and map collections" },
-  { title: "Reverse a Linked List", subtitle: "Write a classic Python algorithm" },
-  { title: "Debug an Exception", subtitle: "Fix a tricky NullPointerException" }
+  { title: "Reverse a Linked List in Python", subtitle: "Write a classic algorithm" },
+  { title: "Debug a Java Exception", subtitle: "Fix a tricky NullPointerException" }
 ];
 
 const CodeBlock = ({ node, inline, className, children, isDark, ...props }) => {
@@ -89,6 +89,20 @@ export default function App() {
   const [copiedTextIndex, setCopiedTextIndex] = useState(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   
+  const [attachedFiles, setAttachedFiles] = useState([]);
+  const [isDragging, setIsDragging] = useState(false);
+  const fileInputRef = useRef(null);
+
+  // Quiz State
+  const [isConfiguringQuiz, setIsConfiguringQuiz] = useState(false);
+  const [quizLang, setQuizLang] = useState('Python');
+  const [quizDiff, setQuizDiff] = useState(3);
+  const [quizType, setQuizType] = useState('Multiple Choice');
+  
+  // Voice Typing State
+  const [isListening, setIsListening] = useState(false);
+  const recognitionRef = useRef(null);
+  
   const [isDark, setIsDark] = useState(() => {
     const saved = localStorage.getItem('codementor_theme');
     return saved !== null ? JSON.parse(saved) : true;
@@ -140,6 +154,52 @@ export default function App() {
     }
   };
 
+  const toggleListening = () => {
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      return;
+    }
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      alert("Voice input is not supported in this browser. Please use Chrome or Edge.");
+      return;
+    }
+
+    const recognition = new SpeechRecognition();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognitionRef.current = recognition;
+
+    let finalTranscript = '';
+    
+    recognition.onresult = (event) => {
+      let interimTranscript = '';
+      for (let i = event.resultIndex; i < event.results.length; ++i) {
+        if (event.results[i].isFinal) {
+          finalTranscript += event.results[i][0].transcript;
+        } else {
+          interimTranscript += event.results[i][0].transcript;
+        }
+      }
+      
+      setInput(finalTranscript + (interimTranscript ? ' ' + interimTranscript : ''));
+    };
+
+    recognition.onerror = (event) => {
+      console.error("Speech recognition error:", event.error);
+      setIsListening(false);
+    };
+
+    recognition.onend = () => {
+      setIsListening(false);
+    };
+
+    recognition.start();
+    setIsListening(true);
+  };
+
   const handleExportChat = () => {
     if (messages.length <= 1) return;
     
@@ -170,7 +230,128 @@ export default function App() {
     if (isLoading && abortController) abortController.abort();
     setCurrentChatId(null);
     setMessages([WELCOME_MSG]);
+    setIsConfiguringQuiz(false);
     if (window.innerWidth < 768) setIsSidebarOpen(false);
+  };
+
+  const startQuiz = () => {
+    setIsConfiguringQuiz(false);
+    const quizPrompt = `You are a strict Programming Quiz Master.
+We are starting a Quiz.
+Language: ${quizLang}
+Difficulty Level: ${quizDiff} out of 5
+Type: ${quizType}
+
+(IMPORTANT: If Difficulty Level is 1 or 2, you MUST only ask absolute beginner questions like basic loops, conditional statements, variable assignment, and syntax basics. Do not ask advanced concepts.)
+
+RULES FOR YOU:
+1. You must ask questions one by one. Do NOT ask multiple questions at once.
+2. Start now by asking the FIRST question.
+3. Wait for my answer. If it is a Multiple Choice question, format the options as A, B, C, and D. I will respond with the option letter (e.g. "B").
+4. When I answer a question, you MUST immediately evaluate if it is Correct or Incorrect and tell me (e.g., "Correct!"). However, DO NOT explain why or give the correct answer yet. Then immediately ask the NEXT question.
+5. Track my score carefully.
+6. CONTINUE asking questions until I explicitly send a [SYSTEM INSTRUCTION] telling you the quiz is over. ONLY THEN will you give the FINAL SCORE, reveal the correct answers, and provide improvements.
+7. Be highly accurate, perfect, and professional.
+
+Ask the first question now.`;
+
+    const userMessage = { role: 'user', content: quizPrompt, files: [], isHidden: true };
+    const newChatId = Date.now().toString();
+    setCurrentChatId(newChatId);
+    
+    const newChat = {
+      id: newChatId,
+      title: `${quizLang} Quiz (Level ${quizDiff})`,
+      messages: [userMessage],
+      isQuiz: true
+    };
+    
+    setChats(prev => [newChat, ...prev]);
+    
+    submitQuizPrompt(userMessage, newChatId);
+  };
+
+  const submitQuizPrompt = async (userMessage, chatId) => {
+    let newMessages = [userMessage, { role: 'assistant', content: '', citations: [], isDone: false }];
+    setMessages(newMessages);
+    setIsLoading(true);
+    setIsAutoScroll(true);
+
+    const controller = new AbortController();
+    setAbortController(controller);
+
+    try {
+      const response = await fetch('http://127.0.0.1:8000/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: userMessage.content,
+          history: [],
+          files: [],
+          isQuiz: true
+        }),
+        signal: controller.signal
+      });
+
+      if (!response.ok) {
+        throw new Error('Failed to connect to the backend.');
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let done = false;
+      let buffer = '';
+
+      while (!done) {
+        const { value, done: readerDone } = await reader.read();
+        done = readerDone;
+        if (value) {
+          buffer += decoder.decode(value, { stream: true });
+          const blocks = buffer.split('\n\n');
+          buffer = blocks.pop();
+          
+          for (let block of blocks) {
+            if (block.startsWith('data: ')) {
+              const dataStr = block.slice(6).trim();
+              if (dataStr === '[DONE]') {
+                setMessages((prev) => {
+                  const updated = [...prev];
+                  updated[updated.length - 1].isDone = true;
+                  return updated;
+                });
+                done = true;
+                break;
+              }
+              
+              try {
+                const data = JSON.parse(dataStr);
+                setMessages((prev) => {
+                  const updated = [...prev];
+                  const lastMsg = { ...updated[updated.length - 1] }; // Create a copy to prevent React strict-mode double mutation
+                  if (data.chunk) lastMsg.content += data.chunk;
+                  if (data.citations) lastMsg.citations = data.citations;
+                  updated[updated.length - 1] = lastMsg;
+                  return updated;
+                });
+              } catch (e) {}
+            }
+          }
+        }
+      }
+    } catch (error) {
+      if (error.name !== 'AbortError') {
+        setMessages(prev => {
+          const updated = [...prev];
+          const lastMsg = updated[updated.length - 1];
+          lastMsg.content = `⚠️ Error: ${error.message}`;
+          lastMsg.isDone = true;
+          return updated;
+        });
+      }
+    } finally {
+      setIsLoading(false);
+      setAbortController(null);
+    }
   };
 
   const loadChat = (chatId) => {
@@ -214,9 +395,9 @@ export default function App() {
   };
 
   const submitMessage = async (text) => {
-    if (!text.trim()) return;
+    if (!text.trim() && attachedFiles.length === 0) return;
 
-    const userMessage = { role: 'user', content: text };
+    const userMessage = { role: 'user', content: text, files: attachedFiles };
     let newMessages = [...messages, userMessage];
 
     if (!currentChatId) {
@@ -224,14 +405,20 @@ export default function App() {
       setCurrentChatId(newChatId);
       const newChat = {
         id: newChatId,
-        title: text.slice(0, 30) + (text.length > 30 ? '...' : ''),
+        title: text.slice(0, 30) + (text.length > 30 ? '...' : (text.trim() ? '' : 'File Upload')),
         messages: newMessages
       };
       setChats((prev) => [newChat, ...prev]);
     }
 
+    // Add empty assistant message immediately to trigger loading animation
+    newMessages = [
+      ...newMessages,
+      { role: 'assistant', content: '', citations: [], isDone: false }
+    ];
     setMessages(newMessages);
     setInput('');
+    setAttachedFiles([]);
     if (textareaRef.current) {
       textareaRef.current.style.height = '52px';
     }
@@ -242,12 +429,29 @@ export default function App() {
     setAbortController(controller);
 
     try {
+      // Exclude the newly added empty assistant message from history
+      const historyToSend = newMessages.slice(0, -1).slice(-14);
+      
+      const isQuizMode = currentChatId ? (chats.find(c => c.id === currentChatId)?.isQuiz || false) : false;
+      let finalQuery = userMessage.content || "(Sent files)";
+      
+      if (isQuizMode) {
+        const userAnswersCount = historyToSend.filter(m => m.role === 'user' && !m.isHidden).length + 1;
+        if (userAnswersCount === 5) {
+          finalQuery += "\n\n[SYSTEM INSTRUCTION: THIS IS THE USER'S 5TH AND FINAL ANSWER. DO NOT ASK ANY MORE QUESTIONS. YOU MUST NOW GIVE THE FINAL SCORE OUT OF 5, REVEAL CORRECT ANSWERS, AND PROVIDE IMPROVEMENTS.]";
+        } else if (userAnswersCount > 5) {
+          finalQuery += "\n\n[SYSTEM INSTRUCTION: THE QUIZ IS OVER. DO NOT ASK MORE QUESTIONS. PROVIDE A CLOSING STATEMENT.]";
+        }
+      }
+
       const response = await fetch('http://127.0.0.1:8000/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          query: userMessage.content,
-          history: newMessages.slice(-14)
+          query: finalQuery,
+          history: historyToSend,
+          files: attachedFiles,
+          isQuiz: isQuizMode
         }),
         signal: controller.signal
       });
@@ -256,11 +460,6 @@ export default function App() {
         const errorData = await response.json().catch(() => null);
         throw new Error(errorData?.detail || 'Failed to connect to the backend.');
       }
-
-      setMessages((prev) => [
-        ...prev,
-        { role: 'assistant', content: '', citations: [], isDone: false }
-      ]);
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
@@ -328,10 +527,17 @@ export default function App() {
           return updated;
         });
       } else {
-        setMessages((prev) => [
-          ...prev,
-          { role: 'assistant', content: `⚠️ Error: ${error.message}`, citations: [], isDone: true }
-        ]);
+        setMessages((prev) => {
+          const updated = [...prev];
+          const lastMsg = updated[updated.length - 1];
+          if (lastMsg.role === 'assistant' && !lastMsg.isDone) {
+            lastMsg.content = `⚠️ Error: ${error.message}`;
+            lastMsg.isDone = true;
+          } else {
+            updated.push({ role: 'assistant', content: `⚠️ Error: ${error.message}`, citations: [], isDone: true });
+          }
+          return updated;
+        });
       }
       setIsLoading(false);
     } finally {
@@ -351,6 +557,55 @@ export default function App() {
   const handleSubmit = (e) => {
     e.preventDefault();
     submitMessage(input);
+  };
+
+  const handleFileAttach = async (e) => {
+    const files = Array.from(e.target.files);
+    for (const file of files) {
+      if (file.size > 5000000) {
+        alert(`File ${file.name} is too large. Max size is 5MB.`);
+        continue;
+      }
+      
+      const ext = file.name.split('.').pop().toLowerCase();
+      
+      if (ext === 'pdf' || ext === 'docx') {
+        const formData = new FormData();
+        formData.append('file', file);
+        try {
+          const res = await fetch('http://127.0.0.1:8000/api/extract-text', {
+            method: 'POST',
+            body: formData
+          });
+          if (!res.ok) throw new Error('Extraction failed');
+          const data = await res.json();
+          setAttachedFiles(prev => [...prev, { name: data.filename, content: data.content }]);
+        } catch (err) {
+          alert(`Failed to extract text from ${file.name}`);
+        }
+      } else {
+        const reader = new FileReader();
+        reader.onload = (event) => {
+          setAttachedFiles(prev => [...prev, { name: file.name, content: event.target.result }]);
+        };
+        reader.readAsText(file);
+      }
+    }
+    e.target.value = null;
+  };
+
+  const removeFile = (index) => {
+    setAttachedFiles(prev => prev.filter((_, i) => i !== index));
+  };
+
+  const handleDragOver = (e) => { e.preventDefault(); setIsDragging(true); };
+  const handleDragLeave = () => { setIsDragging(false); };
+  const handleDrop = (e) => {
+    e.preventDefault();
+    setIsDragging(false);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      handleFileAttach({ target: { files: e.dataTransfer.files, value: null } });
+    }
   };
 
   return (
@@ -390,6 +645,19 @@ export default function App() {
             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5 md:hidden">
               <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
             </svg>
+          </button>
+        </div>
+
+        {/* Quiz Button */}
+        <div className={`p-3 border-b ${isDark ? 'border-gray-800' : 'border-gray-200'}`}>
+          <button 
+            onClick={() => { setIsConfiguringQuiz(true); setCurrentChatId(null); setMessages([]); }}
+            className={`w-full flex items-center justify-center space-x-2 rounded-lg p-2.5 text-sm transition-colors shadow-sm font-medium ${isDark ? 'bg-indigo-900/40 hover:bg-indigo-800/60 text-indigo-300 border border-indigo-800/50' : 'bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700'}`}
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M4.26 10.147a60.436 60.436 0 00-.491 6.347A48.627 48.627 0 0112 20.904a48.627 48.627 0 018.232-4.41 60.46 60.46 0 00-.491-6.347m-15.482 0a50.57 50.57 0 00-2.658-.813A59.905 59.905 0 0112 3.493a59.902 59.902 0 0110.399 5.84c-.896.248-1.783.52-2.658.814m-15.482 0A50.697 50.697 0 0112 13.489a50.702 50.702 0 017.74-3.342M6.75 15a.75.75 0 100-1.5.75.75 0 000 1.5zm0 0v-3.675A55.378 55.378 0 0112 8.443m-7.007 11.55A5.981 5.981 0 006.75 15.75v-1.5" />
+            </svg>
+            <span>Practice Quiz</span>
           </button>
         </div>
         
@@ -558,14 +826,75 @@ export default function App() {
           </button>
         )}
 
-        {/* Chat Container */}
-        <main 
-          ref={chatContainerRef}
-          onScroll={handleScroll}
-          className="flex-1 overflow-y-auto p-4 md:p-6 scrollbar-hide flex flex-col"
-        >
-          {messages.map((msg, index) => (
-            <div key={index} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'} mb-6`}>
+        {/* Main Content Area */}
+        {isConfiguringQuiz ? (
+          <main className="flex-1 overflow-y-auto p-4 md:p-8 flex flex-col items-center justify-center">
+            <div className={`w-full max-w-md p-8 rounded-2xl shadow-xl border ${isDark ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200'}`}>
+              <div className="flex items-center justify-center space-x-3 mb-6 text-indigo-500">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-10 h-10">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M4.26 10.147a60.436 60.436 0 00-.491 6.347A48.627 48.627 0 0112 20.904a48.627 48.627 0 018.232-4.41 60.46 60.46 0 00-.491-6.347m-15.482 0a50.57 50.57 0 00-2.658-.813A59.905 59.905 0 0112 3.493a59.902 59.902 0 0110.399 5.84c-.896.248-1.783.52-2.658.814m-15.482 0A50.697 50.697 0 0112 13.489a50.702 50.702 0 017.74-3.342M6.75 15a.75.75 0 100-1.5.75.75 0 000 1.5zm0 0v-3.675A55.378 55.378 0 0112 8.443m-7.007 11.55A5.981 5.981 0 006.75 15.75v-1.5" />
+                </svg>
+                <h2 className={`text-2xl font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>Practice Quiz</h2>
+              </div>
+              
+              <div className="space-y-6">
+                <div>
+                  <label className={`block text-sm font-medium mb-2 ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>Language</label>
+                  <select 
+                    value={quizLang} 
+                    onChange={e => setQuizLang(e.target.value)}
+                    className={`w-full p-3 rounded-lg border focus:ring-2 focus:ring-indigo-500 outline-none ${isDark ? 'bg-gray-900 border-gray-700 text-white' : 'bg-gray-50 border-gray-300 text-gray-900'}`}
+                  >
+                    <option value="Python">Python</option>
+                    <option value="Java">Java</option>
+                  </select>
+                </div>
+                
+                <div>
+                  <label className={`block text-sm font-medium mb-2 ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>Difficulty Level (1-5)</label>
+                  <div className="flex items-center justify-between space-x-2">
+                    <input 
+                      type="range" 
+                      min="1" max="5" 
+                      value={quizDiff} 
+                      onChange={e => setQuizDiff(e.target.value)}
+                      className="w-full accent-indigo-500"
+                    />
+                    <span className={`font-bold w-6 text-center ${isDark ? 'text-white' : 'text-gray-900'}`}>{quizDiff}</span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className={`block text-sm font-medium mb-2 ${isDark ? 'text-gray-300' : 'text-gray-700'}`}>Question Type</label>
+                  <select 
+                    value={quizType} 
+                    onChange={e => setQuizType(e.target.value)}
+                    className={`w-full p-3 rounded-lg border focus:ring-2 focus:ring-indigo-500 outline-none ${isDark ? 'bg-gray-900 border-gray-700 text-white' : 'bg-gray-50 border-gray-300 text-gray-900'}`}
+                  >
+                    <option value="Multiple Choice">Multiple Choice</option>
+                    <option value="Code Writing">Code Writing</option>
+                  </select>
+                </div>
+                
+                <button 
+                  onClick={startQuiz}
+                  className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 rounded-xl transition-all shadow-md mt-4"
+                >
+                  Start Quiz Now
+                </button>
+              </div>
+            </div>
+          </main>
+        ) : (
+          <main 
+            ref={chatContainerRef}
+            onScroll={handleScroll}
+            className="flex-1 overflow-y-auto p-4 md:p-6 scrollbar-hide flex flex-col"
+          >
+            {messages.map((msg, index) => {
+              if (msg.isHidden) return null;
+              return (
+                <div key={index} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'} mb-6`}>
               
               {/* AI Avatar */}
               {msg.role === 'assistant' && (
@@ -586,8 +915,24 @@ export default function App() {
                 }`}
               >
                 <div className={`max-w-none ${msg.role === 'user' ? 'text-white whitespace-pre-wrap' : (isDark ? 'prose prose-invert' : 'prose text-gray-800')}`}>
+                  {msg.files && msg.files.length > 0 && (
+                    <div className="flex flex-wrap gap-2 mb-2">
+                      {msg.files.map((f, i) => (
+                        <div key={i} className="flex items-center space-x-1 text-xs px-2.5 py-1 rounded-md bg-white/20 border border-white/30 text-white font-medium">
+                          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-3 h-3">
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
+                          </svg>
+                          <span className="truncate max-w-[150px]">{f.name}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   {msg.content === '' && msg.role === 'assistant' && !msg.isDone ? (
-                    <span className={`italic animate-pulse ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>Generating answer...</span>
+                    <div className="flex space-x-2 items-center h-6 px-1">
+                      <div className="w-2 h-2 bg-blue-500 rounded-full animate-bounce"></div>
+                      <div className="w-2 h-2 bg-blue-500 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }}></div>
+                      <div className="w-2 h-2 bg-blue-500 rounded-full animate-bounce" style={{ animationDelay: '0.4s' }}></div>
+                    </div>
                   ) : (
                     <ReactMarkdown components={{ code: (props) => <CodeBlock {...props} isDark={isDark} /> }}>
                       {msg.content}
@@ -647,98 +992,149 @@ export default function App() {
                 </div>
               )}
             </div>
-          ))}
+              );
+            })}
 
-          {messages.length === 1 && messages[0].isWelcome && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2 max-w-lg w-full animate-fade-in">
-              {SUGGESTED_PROMPTS.map((prompt, idx) => (
-                <button 
-                  key={idx}
-                  onClick={() => submitMessage(prompt.title)}
-                  className={`flex flex-col items-start px-3 py-2 text-left rounded-lg border transition-all duration-200 shadow-sm group ${
-                    isDark 
-                      ? 'bg-gray-800/30 border-gray-700 hover:bg-gray-700 hover:border-gray-500' 
-                      : 'bg-white border-gray-200 hover:bg-blue-50 hover:border-blue-200'
-                  }`}
-                >
-                  <div className="flex justify-between items-center w-full">
-                    <span className={`text-xs font-semibold ${isDark ? 'text-gray-300 group-hover:text-blue-400' : 'text-gray-700 group-hover:text-blue-600'}`}>
-                      {prompt.title}
+            {messages.length === 1 && messages[0].isWelcome && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2 max-w-lg w-full animate-fade-in">
+                {SUGGESTED_PROMPTS.map((prompt, idx) => (
+                  <button 
+                    key={idx}
+                    onClick={() => submitMessage(prompt.title)}
+                    className={`flex flex-col items-start px-3 py-2 text-left rounded-lg border transition-all duration-200 shadow-sm group ${
+                      isDark 
+                        ? 'bg-gray-800/30 border-gray-700 hover:bg-gray-700 hover:border-gray-500' 
+                        : 'bg-white border-gray-200 hover:bg-blue-50 hover:border-blue-200'
+                    }`}
+                  >
+                    <div className="flex justify-between items-center w-full">
+                      <span className={`text-xs font-semibold ${isDark ? 'text-gray-300 group-hover:text-blue-400' : 'text-gray-700 group-hover:text-blue-600'}`}>
+                        {prompt.title}
+                      </span>
+                      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className={`w-3 h-3 opacity-0 group-hover:opacity-100 transition-all -translate-x-2 group-hover:translate-x-0 ${isDark ? 'text-blue-400' : 'text-blue-600'}`}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12h15m0 0l-6.75-6.75M19.5 12l-6.75 6.75" />
+                      </svg>
+                    </div>
+                    <span className={`text-[10px] mt-0.5 ${isDark ? 'text-gray-500' : 'text-gray-400'}`}>
+                      {prompt.subtitle}
                     </span>
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className={`w-3 h-3 opacity-0 group-hover:opacity-100 transition-all -translate-x-2 group-hover:translate-x-0 ${isDark ? 'text-blue-400' : 'text-blue-600'}`}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12h15m0 0l-6.75-6.75M19.5 12l-6.75 6.75" />
-                    </svg>
-                  </div>
-                  <span className={`text-[10px] mt-0.5 ${isDark ? 'text-gray-500' : 'text-gray-400'}`}>
-                    {prompt.subtitle}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-
-          {isLoading && (
-            <div className="flex justify-start mb-6">
-              <div className={`w-8 h-8 rounded-full flex-shrink-0 mr-3 flex items-center justify-center mt-1 shadow-sm ${isDark ? 'bg-blue-900/50 text-blue-400' : 'bg-blue-100 text-blue-600'}`}>
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5">
-                  <path d="M16.5 7.5h-9v9h9v-9z" />
-                  <path fillRule="evenodd" d="M8.25 2.25A.75.75 0 019 3v.75h2.25V3a.75.75 0 011.5 0v.75H15V3a.75.75 0 011.5 0v.75h.75a3 3 0 013 3v.75H21A.75.75 0 0121 9h-.75v2.25H21a.75.75 0 010 1.5h-.75V15H21a.75.75 0 010 1.5h-.75v.75a3 3 0 01-3 3h-.75V21a.75.75 0 01-1.5 0v-.75h-2.25V21a.75.75 0 01-1.5 0v-.75H9V21a.75.75 0 01-1.5 0v-.75h-.75a3 3 0 01-3-3v-.75H3A.75.75 0 013 15h.75v-2.25H3a.75.75 0 010-1.5h.75V9H3a.75.75 0 010-1.5h.75V6.75a3 3 0 013-3h.75V3a.75.75 0 01.75-.75zM6 6.75A1.5 1.5 0 017.5 5.25h9a1.5 1.5 0 011.5 1.5v9a1.5 1.5 0 01-1.5 1.5h-9a1.5 1.5 0 01-1.5-1.5v-9z" clipRule="evenodd" />
-                </svg>
+                  </button>
+                ))}
               </div>
-              <div className={`border rounded-2xl rounded-bl-none p-4 flex space-x-2 items-center shadow-sm ${isDark ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200'}`}>
-                <div className="w-2 h-2 bg-blue-500 rounded-full animate-bounce"></div>
-                <div className="w-2 h-2 bg-blue-500 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }}></div>
-                <div className="w-2 h-2 bg-blue-500 rounded-full animate-bounce" style={{ animationDelay: '0.4s' }}></div>
-              </div>
-            </div>
-          )}
-          <div ref={messagesEndRef} className="h-4" />
-        </main>
+            )}
+            <div ref={messagesEndRef} className="h-4" />
+          </main>
+        )}
 
         {/* Input Area */}
-        <footer className={`p-4 border-t transition-colors duration-300 relative z-10 ${isDark ? 'bg-gray-900 border-gray-800' : 'bg-gray-50 border-gray-200'}`}>
-          <form onSubmit={handleSubmit} className="max-w-4xl mx-auto relative flex items-end">
-            <textarea
-              ref={textareaRef}
-              value={input}
-              onChange={(e) => { setInput(e.target.value); handleInputResize(e); }}
-              onKeyDown={handleKeyDown}
-              placeholder="Ask a Python or Java question..."
-              disabled={!!abortController && !isLoading} 
-              rows={1}
-              style={{ minHeight: '52px', maxHeight: '200px', scrollbarWidth: 'none', msOverflowStyle: 'none' }}
-              className={`w-full rounded-2xl pl-6 pr-14 py-3.5 resize-none overflow-y-auto focus:outline-none focus:ring-1 focus:ring-blue-500 shadow-sm disabled:opacity-50 transition-colors duration-300 border [&::-webkit-scrollbar]:hidden ${
-                isDark 
-                  ? 'bg-gray-800 border-gray-700 text-white focus:border-blue-500' 
-                  : 'bg-white border-gray-300 text-gray-900 focus:border-blue-500'
-              }`}
-            />
-            
-            {abortController ? (
+        {!isConfiguringQuiz && (
+        <footer 
+          className={`p-4 border-t transition-colors duration-300 relative z-10 ${isDark ? 'bg-gray-900 border-gray-800' : 'bg-gray-50 border-gray-200'} ${isDragging ? (isDark ? 'bg-gray-800 border-blue-500 border-2 border-dashed' : 'bg-blue-50 border-blue-400 border-2 border-dashed') : ''}`}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+        >
+          <div className="max-w-4xl mx-auto flex flex-col space-y-2 relative">
+            {attachedFiles.length > 0 && (
+              <div className="flex flex-wrap gap-2 mb-1">
+                {attachedFiles.map((f, i) => (
+                  <div key={i} className={`flex items-center space-x-1 text-xs px-2.5 py-1.5 rounded-md border ${isDark ? 'bg-gray-800 border-gray-700 text-gray-300' : 'bg-white border-gray-300 text-gray-700 shadow-sm'}`}>
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-3.5 h-3.5">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
+                    </svg>
+                    <span className="truncate max-w-[150px] font-medium">{f.name}</span>
+                    <button type="button" onClick={() => removeFile(i)} className={`ml-1 rounded-full p-0.5 hover:bg-red-500 hover:text-white transition-colors ${isDark ? 'text-gray-500' : 'text-gray-400'}`}>
+                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-3.5 h-3.5">
+                        <path fillRule="evenodd" d="M5.47 5.47a.75.75 0 011.06 0L12 10.94l5.47-5.47a.75.75 0 111.06 1.06L13.06 12l5.47 5.47a.75.75 0 11-1.06 1.06L12 13.06l-5.47 5.47a.75.75 0 01-1.06-1.06L10.94 12 5.47 6.53a.75.75 0 010-1.06z" clipRule="evenodd" />
+                      </svg>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <form onSubmit={handleSubmit} className="relative flex items-end">
+              <input 
+                type="file" 
+                multiple 
+                ref={fileInputRef} 
+                onChange={handleFileAttach} 
+                className="hidden" 
+                accept=".py,.java,.txt,.md,.js,.json,.html,.css,.cpp,.c,.h,.pdf,.docx"
+              />
+              <button 
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className={`absolute left-2.5 bottom-2.5 p-2 rounded-full transition-colors flex items-center justify-center ${isDark ? 'text-gray-400 hover:bg-gray-700 hover:text-gray-200' : 'text-gray-500 hover:bg-gray-200 hover:text-gray-800'}`}
+                title="Attach files"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M18.375 12.739l-7.693 7.693a4.5 4.5 0 01-6.364-6.364l10.94-10.94A3 3 0 1119.5 7.372L8.552 18.32m.009-.01l-.01.01m5.699-9.941l-7.81 7.81a1.5 1.5 0 002.112 2.13" />
+                </svg>
+              </button>
+              <textarea
+                ref={textareaRef}
+                value={input}
+                onChange={(e) => { setInput(e.target.value); handleInputResize(e); }}
+                onKeyDown={handleKeyDown}
+                placeholder="Ask a question or drag a file..."
+                disabled={!!abortController && !isLoading} 
+                rows={1}
+                style={{ minHeight: '52px', maxHeight: '200px', scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+                className={`w-full rounded-2xl pl-12 pr-[90px] py-3.5 resize-none overflow-y-auto focus:outline-none focus:ring-1 focus:ring-blue-500 shadow-sm disabled:opacity-50 transition-colors duration-300 border [&::-webkit-scrollbar]:hidden ${
+                  isDark 
+                    ? 'bg-gray-800 border-gray-700 text-white focus:border-blue-500' 
+                    : 'bg-white border-gray-300 text-gray-900 focus:border-blue-500'
+                }`}
+              />
+              
               <button 
                 type="button" 
-                onClick={handleStop}
-                className="absolute right-2.5 bottom-2.5 bg-red-500 hover:bg-red-600 text-white rounded-full p-2 transition-colors group flex items-center justify-center shadow-sm"
-                title="Stop Generating"
+                onClick={toggleListening}
+                className={`absolute right-12 bottom-2.5 p-2 rounded-full transition-colors flex items-center justify-center ${
+                  isListening 
+                    ? 'bg-red-500/20 text-red-500 animate-pulse' 
+                    : (isDark ? 'text-gray-400 hover:bg-gray-700 hover:text-gray-200' : 'text-gray-500 hover:bg-gray-200 hover:text-gray-800')
+                }`}
+                title={isListening ? "Stop listening" : "Start voice typing"}
               >
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5">
-                  <rect x="6" y="6" width="12" height="12" rx="2" />
-                </svg>
+                {isListening ? (
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5">
+                    <rect x="6" y="6" width="12" height="12" rx="2" />
+                  </svg>
+                ) : (
+                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
+                  </svg>
+                )}
               </button>
-            ) : (
-              <button 
-                type="submit" 
-                disabled={!input.trim()}
-                className="absolute right-2.5 bottom-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-full p-2 disabled:opacity-50 transition-colors flex items-center justify-center shadow-sm"
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5">
-                  <path d="M3.478 2.404a.75.75 0 00-.926.941l2.432 7.905H13.5a.75.75 0 010 1.5H4.984l-2.432 7.905a.75.75 0 00.926.94 60.519 60.519 0 0018.445-8.986.75.75 0 000-1.218A60.517 60.517 0 003.478 2.404z" />
-                </svg>
-              </button>
-            )}
-          </form>
+              
+              {abortController ? (
+                <button 
+                  type="button" 
+                  onClick={handleStop}
+                  className="absolute right-2.5 bottom-2.5 bg-red-500 hover:bg-red-600 text-white rounded-full p-2 transition-colors group flex items-center justify-center shadow-sm"
+                  title="Stop Generating"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5">
+                    <rect x="6" y="6" width="12" height="12" rx="2" />
+                  </svg>
+                </button>
+              ) : (
+                <button 
+                  type="submit" 
+                  disabled={!input.trim() && attachedFiles.length === 0}
+                  className="absolute right-2.5 bottom-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-full p-2 disabled:opacity-50 transition-colors flex items-center justify-center shadow-sm"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5">
+                    <path d="M3.478 2.404a.75.75 0 00-.926.941l2.432 7.905H13.5a.75.75 0 010 1.5H4.984l-2.432 7.905a.75.75 0 00.926.94 60.519 60.519 0 0018.445-8.986.75.75 0 000-1.218A60.517 60.517 0 003.478 2.404z" />
+                  </svg>
+                </button>
+              )}
+            </form>
+          </div>
           <p className={`text-center text-xs mt-3 ${isDark ? 'text-gray-500' : 'text-gray-400'}`}>100% Local Inference • Always verify code</p>
         </footer>
+        )}
       </div>
     </div>
   );
