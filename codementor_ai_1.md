@@ -27,11 +27,17 @@ The interface was built to pass as a commercial, Silicon Valley-grade product.
     *   **Floating Jump Arrow:** A quick-action button to snap back to the latest message.
     *   **Export Chat:** A 1-click button to download the entire conversation history as a formatted `.md` Markdown file.
     *   **Copy Notifications:** Visual "Toast" checkmarks when copying code blocks or full answers.
+    *   **Voice Dictation (Mic):** Uses the browser's native Web Speech API for seamless voice-to-text dictation directly into the chat input.
+*   **Interactive Practice Quiz Module:**
+    *   A dedicated testing mode where users select a Language (Python/Java), Format (Multiple Choice/Code Writing), and Difficulty Level (1-5).
+    *   The frontend dynamically tracks the user's progress and secretly injects system instructions when the quiz concludes to mathematically guarantee the AI generates an accurate Final Score and improvement report.
 
 ## 4. Key Features (Backend & AI)
 *   **100% Local Inference:** Absolute privacy. Zero API keys, zero cloud processing.
 *   **Extended Conversational Memory:** The backend retrieves the last 14 messages (7 conversational turns) to inject deep contextual awareness, allowing the AI to recall variables, names, and previous code blocks seamlessly.
-*   **Heuristic Intent Router:** The AI analyzes questions and routes them intelligently. If the user asks for small talk or off-topic information, it dynamically restricts output to keep the session strictly focused on programming.
+*   **Heuristic Intent Router:** The AI analyzes questions and routes them intelligently using strict prompt-engineering. 
+    *   **Off-topic Guardrails:** If the user asks for small talk or non-programming information (weather, politics), it dynamically restricts output.
+    *   **Refinement Priorities:** If the user asks to "summarize" or "shorten" a previous answer, the router dynamically disables RAG context injection and heavily prioritizes the Conversation History to prevent hallucination.
 *   **Dynamic Source Citations:** When querying the ChromaDB Python/Java documentation, the LLM attaches reference links to its answers. The backend intelligently hides these citations if the query is conversational (e.g., "What is my name?").
 *   **Asynchronous Streaming:** Utilizing Server-Sent Events, the LLM streams tokens to the frontend in real-time, completely avoiding HTTP timeout errors for long code generations.
 *   **Graceful Cancellation:** The backend fully supports `AbortController` signals to stop heavy GPU processing instantly if the user clicks "Stop Generating".
@@ -47,5 +53,5 @@ While highly capable, the application has intentional physical and architectural
 ## 6. Future Expansion Possibilities
 *(If you wish to continue development in the future)*
 *   **Multiple LLM Support:** Adding a dropdown menu to let the user switch between Llama 3, Mistral, or CodeLlama on the fly.
-*   **File Uploads:** Allowing users to upload a `.py` or `.java` file, having the backend parse it, and using it as context for the chat.
 *   **Web Search Fallback:** Giving the LangChain agent the ability to use a DuckDuckGo search tool if the local ChromaDB doesn't have the answer.
+*   **User Accounts:** Implementing a lightweight local SQLite database to allow multiple distinct user profiles on the same machine.
