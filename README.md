@@ -64,12 +64,18 @@ Because this project runs locally, you will need a capable machine with Ollama i
 *   Node.js (for the React frontend)
 *   Python 3.9+ (for the FastAPI backend)
 
-**2. Backend Setup**
+**2. Backend Setup & RAG Database Generation**
+Since the vector database is intentionally excluded from version control to save space, you must generate it on your first run.
 ```bash
 cd backend
 python -m venv venv
 source venv/Scripts/activate  # Or venv/bin/activate on Mac/Linux
 pip install -r requirements.txt
+
+# Run the scraper to populate the local ChromaDB with Python/Java docs
+python scraper.py 
+
+# Start the FastAPI server
 uvicorn main:app --reload
 ```
 
