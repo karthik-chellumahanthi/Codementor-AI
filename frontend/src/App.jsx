@@ -231,6 +231,7 @@ export default function App() {
     setCurrentChatId(null);
     setMessages([WELCOME_MSG]);
     setIsConfiguringQuiz(false);
+    setShowScrollButton(false);
     if (window.innerWidth < 768) setIsSidebarOpen(false);
   };
 
@@ -248,7 +249,7 @@ RULES FOR YOU:
 1. You must ask questions one by one. Do NOT ask multiple questions at once.
 2. Start now by asking the FIRST question.
 3. Wait for my answer. If it is a Multiple Choice question, format the options as A, B, C, and D. I will respond with the option letter (e.g. "B").
-4. When I answer a question, you MUST immediately evaluate if it is Correct or Incorrect and tell me (e.g., "Correct!"). However, DO NOT explain why or give the correct answer yet. Then immediately ask the NEXT question.
+4. CRITICAL GRADING RULE: When I answer, you MUST meticulously compare my chosen letter against the true correct letter for your question. Do not blindly guess. If I am right, say "Correct!". If I am wrong, you MUST say "Incorrect!". However, do NOT explain why or reveal the correct answer yet. Then immediately ask the NEXT question.
 5. Track my score carefully.
 6. CONTINUE asking questions until I explicitly send a [SYSTEM INSTRUCTION] telling you the quiz is over. ONLY THEN will you give the FINAL SCORE, reveal the correct answers, and provide improvements.
 7. Be highly accurate, perfect, and professional.
@@ -367,6 +368,7 @@ Ask the first question now.`;
         return msg;
       });
       setMessages(safeMessages);
+      setShowScrollButton(false);
       if (window.innerWidth < 768) setIsSidebarOpen(false);
     }
   };
@@ -436,7 +438,7 @@ Ask the first question now.`;
       let finalQuery = userMessage.content || "(Sent files)";
       
       if (isQuizMode) {
-        const userAnswersCount = historyToSend.filter(m => m.role === 'user' && !m.isHidden).length + 1;
+        const userAnswersCount = historyToSend.filter(m => m.role === 'user' && !m.isHidden).length;
         if (userAnswersCount === 5) {
           finalQuery += "\n\n[SYSTEM INSTRUCTION: THIS IS THE USER'S 5TH AND FINAL ANSWER. DO NOT ASK ANY MORE QUESTIONS. YOU MUST NOW GIVE THE FINAL SCORE OUT OF 5, REVEAL CORRECT ANSWERS, AND PROVIDE IMPROVEMENTS.]";
         } else if (userAnswersCount > 5) {
@@ -808,7 +810,7 @@ Ask the first question now.`;
                 </svg>
               )}
             </button>
-            <span className={`px-2 py-1 text-xs rounded-full border hidden sm:block ${isDark ? 'bg-green-900 text-green-300 border-green-700' : 'bg-green-100 text-green-700 border-green-300'}`}>Llama 3 Running</span>
+            <span className={`px-2 py-1 text-xs rounded-full border hidden sm:block ${isDark ? 'bg-green-900 text-green-300 border-green-700' : 'bg-green-100 text-green-700 border-green-300'}`}>Qwen 2.5 Coder Running</span>
           </div>
         </header>
 

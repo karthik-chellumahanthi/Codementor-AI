@@ -93,6 +93,8 @@ Your tasks:
 - Only include time and space complexity if the code involves complex data structures or algorithms.
 Do not hallucinate.
 
+CRITICAL RULE: If the user's request is completely unrelated to programming (like medical advice, politics, weather, recipes, etc.), your ENTIRE response MUST be EXACTLY this string and nothing else: "I am designed primarily for Python and Java programming. Please ask programming-related questions."
+
 Conversation History:
 {history}
 
@@ -114,6 +116,8 @@ Your tasks:
 - Suggest optimizations.
 Do not hallucinate.
 
+CRITICAL RULE: If the user's request is completely unrelated to programming (like medical advice, politics, weather, recipes, etc.), your ENTIRE response MUST be EXACTLY this string and nothing else: "I am designed primarily for Python and Java programming. Please ask programming-related questions."
+
 Conversation History:
 {history}
 
@@ -131,6 +135,8 @@ Your tasks:
 - Break down the important sections step-by-step.
 - Mention common mistakes developers make regarding this topic.
 Do not hallucinate.
+
+CRITICAL RULE: If the user's request is completely unrelated to programming (like medical advice, politics, weather, recipes, etc.), your ENTIRE response MUST be EXACTLY this string and nothing else: "I am designed primarily for Python and Java programming. Please ask programming-related questions."
 
 Conversation History:
 {history}
@@ -176,7 +182,7 @@ User's Question:
 def get_next_llm():
     # Utilizing local Ollama instance (no API keys required)
     return ChatOllama(
-        model="llama3",  # Assuming user pulled llama3 in Ollama
+        model="qwen2.5-coder:3b",  # Assuming user pulled qwen2.5-coder:3b in Ollama
         temperature=0.2,
     )
 
@@ -241,7 +247,7 @@ async def chat(request: ChatRequest):
 You must strictly follow the Quiz Rules defined at the start of this conversation history.
 CRITICAL INSTRUCTION: Read the Conversation History carefully to determine exactly which question number you are currently on. 
 If the user just answered Question N, you MUST generate Question N+1. You are strictly forbidden from repeating the same question twice.
-If the user just answered a question, you MUST immediately evaluate if it is Correct or Incorrect and tell them (e.g., "Correct!"). However, do NOT explain why or give the correct answer yet. Then immediately ask the NEXT question.
+CRITICAL GRADING RULE: When the user answers, you MUST meticulously compare their chosen letter against the true correct letter for your previous question. Do not blindly guess. If it is right, say "Correct!". If it is wrong, you MUST say "Incorrect!". However, do NOT explain why or reveal the correct answer yet. Then immediately ask the NEXT question.
 ONLY stop asking questions when you receive a [SYSTEM INSTRUCTION] telling you the quiz is over. Then, and only then, give the FINAL SCORE, correct answers, and improvements.
 Do not break character. Do not refuse to answer based on the input being too short.
 
