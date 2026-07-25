@@ -10,7 +10,7 @@ CodeMentor AI is a 100% offline, privacy-first, local coding assistant specifica
 *   **Backend Framework:** FastAPI (Python)
 *   **AI Orchestration:** LangChain
 *   **Vector Database:** ChromaDB
-*   **Local LLM Engine:** Ollama (Llama 3)
+*   **Local LLM Engine:** Ollama (Qwen 2.5 Coder)
 *   **Streaming Protocol:** Server-Sent Events (SSE)
 
 ## 3. Key Features (Frontend & UX)
