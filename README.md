@@ -60,7 +60,7 @@ The interface was built to pass as a commercial, Silicon Valley-grade product.
 Because this project runs locally, you will need a capable machine with Ollama installed.
 
 **1. Prerequisites**
-*   Install [Ollama](https://ollama.com/) and pull the Llama 3 model: `ollama run llama3`
+*   Install [Ollama](https://ollama.com/) and pull the Qwen 2.5 Coder model: `ollama run qwen2.5-coder`
 *   Node.js (for the React frontend)
 *   Python 3.9+ (for the FastAPI backend)
 
