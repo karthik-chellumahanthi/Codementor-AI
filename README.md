@@ -4,7 +4,7 @@
 ![React](https://img.shields.io/badge/React-20232A?style=flat&logo=react&logoColor=61DAFB)
 ![FastAPI](https://img.shields.io/badge/FastAPI-005571?style=flat&logo=fastapi)
 ![LangChain](https://img.shields.io/badge/LangChain-1C3C3C?style=flat)
-![Ollama](https://img.shields.io/badge/Ollama-Llama_3-black)
+![Ollama](https://img.shields.io/badge/Ollama-Qwen_2.5_Coder-black)
 
 CodeMentor AI is a **100% offline, privacy-first, local coding assistant** specifically tailored for Python and Java development. Built to mimic the premium user experience of ChatGPT, it leverages local Qwen 2.5 Coder inference via Ollama alongside a custom Retrieval-Augmented Generation (RAG) pipeline to provide accurate, context-aware programming mentorship without ever sending data to the cloud.
 
